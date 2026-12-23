@@ -41,7 +41,7 @@ footer button{flex:1;background:none;border:0;color:var(--text);padding:14px 4px
 .op .mid{flex:1;min-width:0}
 .op .top{color:var(--muted);font-weight:700}
 .op .tit{font-weight:700;font-size:17px;padding-left:8px}
-.op .com{color:var(--muted);font-size:13px;white-space:pre-wrap;word-break:break-word;padding-left:8px}
+.op .com{color:var(--muted);font-size:13px;white-space:pre-wrap;word-break:break-word;padding-left:8px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .op .amt{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;font-weight:700;white-space:nowrap}
 .form{padding:12px}
 label{display:block;color:var(--muted);font-size:13px;margin:10px 0 2px}
@@ -114,6 +114,12 @@ td i.p{left:0;background:linear-gradient(#999,#1c4a1c 40%,#245c24)}
 .t-chiaro td i.p{background:#bfe6bf}.t-chiaro td i.n{background:#f6c3bf}
 #toast div{color:#fff}
 .clip{font-size:14px;line-height:16px;height:16px}
+
+/* moneta che gira */
+.coin{display:inline-block;width:72px;height:72px;line-height:64px;box-sizing:border-box;border-radius:50%;border:4px solid #b8860b;background:radial-gradient(circle at 35% 30%,#ffe98a,#f2c230 60%,#d9a514);color:#8a6400;font-size:38px;font-weight:700;text-align:center;box-shadow:0 0 0 2px #ffe98a inset;animation:giro 1.1s linear infinite}
+.coin.small{width:22px;height:22px;line-height:18px;border-width:2px;font-size:13px;vertical-align:middle}
+@keyframes giro{from{transform:perspective(300px) rotateY(0)}to{transform:perspective(300px) rotateY(360deg)}}
+#busy{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(0,0,0,.6);color:#fff;font-size:16px}
 /* schermo grande: menu delle pagine a sinistra, contenuto centrato */
 #root{max-width:1100px;margin:0 auto}
 header,nav,footer,.row,.op,button,.item,.band,.pick{cursor:pointer}
@@ -473,7 +479,7 @@ function mergeDB(base, mine, theirs){
     return idb('readonly', function(s){ return s.get('pending'); }).catch(function(){}).then(function(p){
       fileId = id; base = ''; data = '';
       if(p && p.id===id && p.data!==p.base){ try{ db = parseXML(p.data); data = p.data; base = p.base; defaultHidden(); }catch(e){} }
-      render(); syncNow();
+      render(); busy('Carico i dati da Drive…'); syncNow();
     });
   }
 
@@ -513,15 +519,15 @@ function mergeDB(base, mine, theirs){
   window.desktopWelcome = function(box){
     function text(t){ var d = document.createElement('div'); d.textContent = t; box.appendChild(d); }
     function btn(t, fn){ var b = document.createElement('button'); b.className='big'; b.textContent=t; b.onclick=fn; box.appendChild(b); }
-    function fail(e){ toast('Non riuscito: '+e.message); }
+    function fail(e){ busy(false); toast('Non riuscito: '+e.message); }
     function clear(){ box.textContent = ''; }
     function start(){
       clear();
       text('I tuoi dati stanno nel file '+NAME+' sul tuo Google Drive.');
-      btn('Accedi con Google', function(){ find().then(function(id){ return id ? connect(id) : first(); }).catch(fail); });
+      btn('Accedi con Google', function(){ find().then(function(id){ busy(false); return id ? connect(id) : first(); }).catch(fail); busy('Cerco il file su Drive…'); });
       var p = document.createElement('a'); p.href = 'privacy.html'; p.textContent = 'Informativa sulla privacy'; p.style.color = 'inherit'; box.appendChild(p);
     }
-    function make(x){ create(x).then(connect).catch(fail); }
+    function make(x){ create(x).then(connect).catch(fail); busy('Creo il file su Drive…'); }
     function first(){
       clear(); text('Su Drive non c’è ancora il file. Come vuoi crearlo?');
       btn('Importa il backup del telefono', function(){ choose(function(t){
@@ -656,7 +662,7 @@ function themeScreen(){
 
 /* ---------- foto ---------- */
 var photoTarget = null;
-function onPhotos(names){ if(photoTarget && names){ photoTarget(names.split(',')); render(); } }
+function onPhotos(names){ busy(false); if(photoTarget && names){ photoTarget(names.split(',')); render(); } }
 function viewPhoto(name, remove){
   closeLayer();
   var img = h('img',{src:N.photo(name,false)}), w = 100, d0, w0;
@@ -735,7 +741,7 @@ function tabScreen(){
   slide = '';
   gestures(main, swipeTab);
   return h('div',{class:'screen'},
-    h('header',{}, h('button',{onclick:drawer},'≡'), h('div',{class:'t'},title), h('button',{id:'cloud',onclick:syncNow},cloudIcon()), h('button',{onclick:zoomBox},'Aa')),
+    h('header',{}, h('button',{onclick:drawer},'≡'), h('div',{class:'t'},title), h('button',{id:'cloud',onclick:syncNow}, isLinked() && syncState==='…' ? coin('small') : cloudIcon()), h('button',{onclick:zoomBox},'Aa')),
     h('nav',{}, TABS.map(function(t){ return h('button',{class:t[0]===tab?'on':'', onclick:function(){ tab=t[0]; opLimit=80; render(); }}, h('b',{},t[1]), t[2]); })),
     main, parts[1] && h('footer',{},parts[1]));
 }
@@ -756,7 +762,7 @@ function drawer(){
     it('Ripristina backup','Sostituisce tutti i dati con quelli di un file', function(){ confirmBox('I dati attuali verranno sostituiti. Continuare?', function(){ N.pickImport(); }); }),
     it('Esporta in Excel (.csv)','', exportCSV),
     it('Auto backup: '+(prefs.autoBackup?'attivo':'spento'),'Copia in Download/LeMieSpese quando esci dall’app', function(){ prefs.autoBackup=!prefs.autoBackup; savePrefs(); toast('Auto backup '+(prefs.autoBackup?'attivo':'spento')); }),
-    it('Info','Versione 1.5 · '+(N.web?'collegata a Google Drive':'funziona senza internet'), function(){}));
+    it('Info','Versione 1.9 · '+(N.web?'collegata a Google Drive':'funziona senza internet'), function(){}));
   $('#layer').appendChild(h('div',{class:'back',onclick:closeLayer}));
   $('#layer').appendChild(d);
 }
@@ -764,13 +770,23 @@ function drawer(){
 /* ---------- file condiviso (Google Drive) ---------- */
 var syncing = false, syncTimer, syncState = '', writing = '';
 function isLinked(){ return !!(N.linked && N.linked()); }
-function setSync(s){ syncState = s; var e = $('#cloud'); if(e) e.textContent = cloudIcon(); }
-function cloudIcon(){ return !isLinked() ? '' : syncState==='errore' ? '☁!' : syncState==='…' ? '☁…' : '☁✓'; }
+function setSync(s){ syncState = s; var e = $('#cloud'); if(e) drawCloud(e); }
+function coin(cls){ return h('span',{class:'coin '+(cls||'')},'€'); }
+function drawCloud(e){ e.innerHTML = ''; add(e, isLinked() && syncState==='…' ? coin('small') : cloudIcon()); }
+/* moneta che gira sopra la schermata; con fn, la mostra, lascia che si veda e poi lavora */
+function busy(text, fn){
+  var e = $('#busy'); if(e) e.parentNode.removeChild(e);
+  if(text===false) return;
+  document.body.appendChild(h('div',{id:'busy'}, coin(), h('div',{},text)));
+  if(fn) setTimeout(function(){ var t = Date.now(); try{ fn(); }finally{ setTimeout(function(){ busy(false); }, Math.max(0, 500-(Date.now()-t))); } }, 80);
+}
+function cloudIcon(){ return !isLinked() ? '' : syncState==='errore' ? '☁!' : '☁✓'; }
 function syncSoon(){ if(!isLinked()) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 1500); }
 function syncNow(){ clearTimeout(syncTimer); if(syncing || !isLinked()) return; syncing = true; setSync('…'); N.syncRead(); }
 function flushSync(){ if(isLinked() && db && toXML(db)!==N.getBase()) syncNow(); }
-function syncFail(msg){ syncing = false; setSync('errore'); toast(msg); }
+function syncFail(msg){ busy(false); syncing = false; setSync('errore'); toast(msg); }
 function onRemote(ok){
+  busy(false);
   if(!ok) return syncFail('File condiviso non raggiungibile');
   /* non si cambiano i dati mentre si sta compilando qualcosa */
   if(stack.length || $('#layer').children.length){ syncing = false; syncTimer = setTimeout(syncNow, 3000); return; }
@@ -826,7 +842,8 @@ function defaultHidden(){
 }
 
 /* ---------- import / export ---------- */
-function onImportReady(){
+function onImportReady(){ busy('Importo i dati…', importNow); }
+function importNow(){
   try{
     var fresh = parseXML(N.takeImport());
     if(!fresh.accounts.length) throw new Error('Il file non contiene conti');
@@ -839,11 +856,13 @@ function onImportReady(){
     toast('Importate '+fmt(db.operations.length)+' operazioni'+(was && !N.web?' · file condiviso scollegato':''));
   }catch(e){ modal('Importazione non riuscita', h('div',{class:'item'},e.message), [['OK']]); }
 }
-function exportBackup(){
+function exportBackup(){ busy('Preparo il backup…', backupNow); }
+function backupNow(){
   var photos = db.operations.some(function(o){ return o.photos; }), name = 'ExpManager-'+iso(new Date());
   if(photos) N.exportZip(name+'.zip', toXML(db)); else N.exportFile(name+'.backup', toXML(db));
 }
-function exportCSV(){
+function exportCSV(){ busy('Preparo il file Excel…', csvNow); }
+function csvNow(){
   var A = byId(db.accounts), C = byId(db.categories);
   function q(s){ s = String(s||''); if(/^[=+@]/.test(s)) s="'"+s; return '"'+s.replace(/"/g,'""')+'"'; }
   var lines = ['Data;Tipo;Conto;Categoria o destinazione;Importo;Valuta;Commento'];
@@ -937,7 +956,13 @@ function picker(options, value, onpick){
     if(on) on.scrollIntoView({block:'center'});
   }}, (sel?sel.name:'Scegli…')+' ▾');
 }
-function defaultCategory(type){
+/* le spese lette da foto vanno sempre in "Spesa" (o "Spesa alimentare" per chi parte da zero) */
+  function shoppingCategory(){
+    var ok = db.categories.filter(function(c){ return c.category_type_id!=='1'; });
+    var c = ok.filter(function(c){ return /^\s*spesa\s*$/i.test(c.name); })[0] || ok.filter(function(c){ return /^\s*spesa/i.test(c.name); })[0];
+    return c ? c.id : defaultCategory('0');
+  }
+  function defaultCategory(type){
   var ok = db.categories.filter(function(c){ return c.category_type_id===type || c.category_type_id==='2'; });
   var d = ok.filter(function(c){ return c.isdefault==='true'; })[0];
   if(d) return d.id;
@@ -995,8 +1020,38 @@ function editOp(orig, copy, startRepeat){
     } else if(task){
       db.tasks.splice(db.tasks.indexOf(task),1); db.operations.splice(db.operations.indexOf(o),1);
     }
+    if(s.card && s.type==='0'){ prefs.cards = prefs.cards||{}; prefs.cards[s.card] = s.src; savePrefs(); }
     var made = runTasks(db, iso(new Date()));
     save(); pop(); toast(made ? 'Salvato · registrate '+made+' operazioni programmate' : 'Salvato');
+  }
+  /* compila i campi leggendo la foto; chi usa controlla e salva */
+  function fillFrom(name){
+    busy('Leggo la foto…');
+    setTimeout(function(){
+      readPhotoText(N.photo(name,false)).then(function(texts){
+        var r = readReceipt(texts, db, accounts(), iso(new Date())), missing = [];
+        s.card = r.card;
+        var known = (prefs.cards||{})[r.card];
+        if(!r.account && known && accounts().some(function(a){ return a.id===known; })) r.account = known;
+        var acc = r.account || (s.type==='1' ? s.dst : s.src) || def.id;
+        if(s.type==='2') s.type = '0';
+        if(r.type!==s.type){ s.type = r.type; }
+        if(s.type==='1'){ s.dst = acc; s.src = defaultCategory('1'); }
+        else { s.src = acc; s.dst = shoppingCategory(); }
+        if(r.amount){ s.qty = '1'; s.unit = String(r.amount).replace('.',','); if(!r.sure) missing.push('importo (da controllare)'); } else missing.push('importo');
+        if(r.date) s.date = r.date; else missing.push('data');
+        if(!r.account) missing.push('conto');
+        if(r.comment && s.comment.indexOf(r.comment)<0) s.comment = (s.comment ? s.comment+' · ' : '')+r.comment;
+        s.comment = s.comment.slice(0,1000);
+        busy(false); render();
+        if(missing.length) modal('Controlla i dati', h('div',{class:'item'},'Non ricavati dalla foto: '+missing.join(', ')+'.'), [['OK']]);
+        else toast('Dati letti: controlla e salva');
+      }).catch(function(e){ busy(false); toast('Non riesco a leggere la foto: '+e.message); });
+    }, 150);
+  }
+  function scan(){
+    menu('Leggi da foto', [['📷 Scatta una foto','takePhoto'],['🖼 Scegli un’immagine o uno screenshot','pickPhotos']].map(function(x){
+      return [x[0], function(){ photoTarget = function(n){ s.photos = s.photos.concat(n); fillFrom(n[0]); }; N[x[1]](); }]; }));
   }
   push(function(){
     var net = netByAccount(db), A = byId(db.accounts);
@@ -1026,6 +1081,7 @@ function editOp(orig, copy, startRepeat){
         h('label',{},'La prima volta è la data scelta in Info. Le operazioni vengono registrate quando apri l’app.')],
       !rp.on && task && h('label',{},'Salvando, la pianificazione viene eliminata. Le operazioni già registrate restano.'));
     return screen(isTpl?'Operazione programmata':editing?'Modifica operazione':'Nuova operazione', [tabs, page===1 ? repeatForm : h('div',{class:'form'},
+      !N.desktop && !isTpl && h('button',{class:'pick center',onclick:scan},'🔎 Leggi da foto (scontrino, screenshot, fattura)'),
       h('div',{class:'two'}, h('div',{}, h('label',{},'Tipo'), picker(TYPES.map(function(n,i){ return {id:String(i),name:n}; }), s.type, setType)),
         h('div',{}, h('label',{},'Data'), h('input',{type:'date',value:s.date,onchange:function(){ if(this.value) s.date=this.value; }}))),
       h('label',{},'Fonte'+(srcAcc?bal(s.src):'')), srcAcc ? accPick('src') : catPick('src'),
@@ -1035,7 +1091,7 @@ function editOp(orig, copy, startRepeat){
         h('div',{}, h('label',{}, s.type==='2'?'Somma di trasferimento':'L’importo unitario'), field('unit','decimal'))),
       cross && [h('label',{},'Somma ricevuta'), field('conv','decimal')],
       h('div',{class:'total'},'In totale: ',total),
-      h('label',{},'Commento'), h('textarea',{rows:4,value:s.comment,oninput:function(){ s.comment=this.value; }}),
+      h('label',{},'Commento'), h('textarea',{rows:4,maxlength:1000,value:s.comment,oninput:function(){ s.comment=this.value; }}),
       h('label',{},'Foto (scontrino, menu…)'), thumbs(s.photos, true),
       !N.desktop && h('div',{class:'two'}, ['takePhoto','pickPhotos'].map(function(m,i){ return h('button',{class:'pick center',onclick:function(){
         photoTarget = function(n){ s.photos = s.photos.concat(n); }; N[m](); }}, i?'🖼 Dalla galleria':'📷 Scatta foto'); })))],
@@ -1282,11 +1338,14 @@ function savedScreen(){
 (function start(){
   try{ var p = JSON.parse(N.getPrefs()||'{}'); Object.assign(prefs,p); }catch(e){}
   var x = N.load();
-  if(x){ try{ db = parseXML(x); }catch(e){ modal('Errore', h('div',{class:'item'},'Dati non leggibili: ripristina un backup.'), [['OK']]); } }
+  function open(){
+    if(x){ try{ db = parseXML(x); }catch(e){ modal('Errore', h('div',{class:'item'},'Dati non leggibili: ripristina un backup.'), [['OK']]); } }
+    render();
+    onAppResume();
+    syncNow();
+  }
   applyTheme();
-  render();
-  onAppResume();
-  syncNow();
+  if(x) busy('Apro i tuoi dati…', open); else open();
 })();
 
 </script>
