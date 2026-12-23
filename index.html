@@ -398,6 +398,7 @@ function mergeDB(base, mine, theirs){
 (function(){
   var SCOPE = 'https://www.googleapis.com/auth/drive.file', NAME = 'LeMieSpese.backup';
   var API = 'https://www.googleapis.com/drive/v3/files', UP = 'https://www.googleapis.com/upload/drive/v3/files';
+  var CLIENT_ID = '660080035719-gq234nleejvmvkv7j3e2jv2qr41cqnrv.apps.googleusercontent.com';  /* identificativo pubblico, non e' un segreto */
   var fileId = null, data = '', base = '', remoteText = '', seen = '', token = '', expires = 0, client = null, waiting = null;
   function store(k, v){ try{ if(v===undefined) return localStorage.getItem(k)||''; localStorage.setItem(k, v); }catch(e){ return ''; } }
 
@@ -423,7 +424,7 @@ function mergeDB(base, mine, theirs){
     if(!window.google || !google.accounts) return Promise.reject(new Error('accesso Google non caricato'));
     return new Promise(function(ok, ko){
       waiting = {ok:ok, ko:ko};
-      if(!client) client = google.accounts.oauth2.initTokenClient({client_id:store('clientId'), scope:SCOPE,
+      if(!client) client = google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID, scope:SCOPE,
         callback:function(r){
           if(r.error || !google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) return waiting.ko(new Error('permesso negato'));
           token = r.access_token; expires = Date.now()+(r.expires_in-60)*1000; waiting.ok(token);
@@ -516,15 +517,9 @@ function mergeDB(base, mine, theirs){
     function clear(){ box.textContent = ''; }
     function start(){
       clear();
-      if(!store('clientId')){
-        text('Prima configurazione: incolla qui il Client ID creato su Google Cloud.');
-        var i = document.createElement('input'); i.type = 'text'; box.appendChild(i);
-        btn('Salva', function(){ var v = i.value.trim(); if(!/\.apps\.googleusercontent\.com$/.test(v)) return toast('Il Client ID finisce con .apps.googleusercontent.com'); store('clientId', v); client = null; start(); });
-        return;
-      }
       text('I tuoi dati stanno nel file '+NAME+' sul tuo Google Drive.');
       btn('Accedi con Google', function(){ find().then(function(id){ return id ? connect(id) : first(); }).catch(fail); });
-      btn('Cambia Client ID', function(){ store('clientId',''); client = null; start(); });
+      var p = document.createElement('a'); p.href = 'privacy.html'; p.textContent = 'Informativa sulla privacy'; p.style.color = 'inherit'; box.appendChild(p);
     }
     function make(x){ create(x).then(connect).catch(fail); }
     function first(){
