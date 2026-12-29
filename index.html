@@ -660,7 +660,7 @@ var N = window.Android || {   /* sostituto per le prove fuori dal telefono */
 };
 var db = null, prefs = {hidden:[], autoBackup:true, theme:'classico', zoom:1};
 var stack = [], tab = 'home';
-var homeMonth = new Date(), opSearch = '', opFilter = null, opLimit = 80, rep = null, openGroups = {};
+var homeMonth = new Date(), homeYear = 0, opSearch = '', opFilter = null, opLimit = 80, rep = null, openGroups = {};
 var $ = function(s){ return document.querySelector(s); };
 
 /* ---------- utilità ---------- */
@@ -907,7 +907,7 @@ function drawer(){
       var on = !N.lockEnabled();
       toast(!N.setLock(on) ? 'Prima imposta un blocco schermo nel telefono' : on ? 'Blocco attivo: si chiede all’apertura' : 'Blocco spento'); }),
     !N.web && it('Auto backup: '+(prefs.autoBackup?'attivo':'spento'),'In Download/LeMieSpese: ultimi 7 giorni e ultime 8 settimane', function(){ prefs.autoBackup=!prefs.autoBackup; savePrefs(); toast('Auto backup '+(prefs.autoBackup?'attivo':'spento')); }),
-    it('Info','Versione 3.0 · '+(N.web?'collegata a Google Drive':'funziona senza internet'), function(){}));
+    it('Info','Versione 3.2 · '+(N.web?'collegata a Google Drive':'funziona senza internet'), function(){}));
   $('#layer').appendChild(h('div',{class:'back',onclick:closeLayer}));
   $('#layer').appendChild(d);
 }
@@ -1025,11 +1025,15 @@ function pieBg(parts){
   return 'conic-gradient('+parts.map(function(p){ var from=a; a+=p[0]/tot*360; return p[1]+' '+from+'deg '+a+'deg'; }).join(',')+')';
 }
 /* ---------- casa: riquadri (widget) ---------- */
-var WIDGETS = [['quick','Pulsanti rapidi'],['balance','Saldo dei conti'],['month','Il mese in corso'],['due','Prossime scadenze'],['top','Dove spendi di più'],['last','Ultime operazioni']];
+var WIDGETS = [['quick','Pulsanti rapidi'],['balance','Saldo dei conti'],['month','Il mese in corso'],['year','L’anno in corso'],['due','Prossime scadenze'],['top','Dove spendi di più'],['last','Ultime operazioni']];
 /* ordine e stato scelti da chi usa; i riquadri nuovi vanno in fondo, accesi */
 function homeWidgets(){
   var out = (prefs.home||[]).filter(function(w){ return WIDGETS.some(function(x){ return x[0]===w.id; }); });
-  WIDGETS.forEach(function(x){ if(!out.some(function(w){ return w.id===x[0]; })) out.push({id:x[0],on:true}); });
+  WIDGETS.forEach(function(x,i){
+    if(out.some(function(w){ return w.id===x[0]; })) return;
+    var at = out.map(function(w){ return w.id; }).indexOf(i && WIDGETS[i-1][0]);   /* dopo il riquadro che lo precede */
+    out.splice(at<0 ? out.length : at+1, 0, {id:x[0],on:true});
+  });
   return out;
 }
 function homeAccounts(){
@@ -1090,6 +1094,26 @@ var widget = {
       }),
       (now || before) ? h('div',{class:'note'}, !diff ? 'Hai speso quanto a '+name+(running?', alla stessa data.':'.') :
         ['Hai speso ', h('b',{class:diff<0?'green':'red'}, money(Math.abs(diff),'2')+(diff<0?' in meno':' in più')), ' rispetto a '+name+(running?', alla stessa data.':'.')]) : null]);
+  },
+  year: function(){
+    var today = iso(new Date()), y = homeYear || +today.slice(0,4), from = y+'-01-01', end = y+'-12-31', running = today>=from && today<=end;
+    var tot = sums(from, end), to = running ? today : end;
+    if(!tot['2']) tot['2']=[0,0];
+    function move(d){ homeYear = y+d; render(); }
+    /* l'anno in corso si confronta col precedente fino allo stesso giorno */
+    var upto = (y-1)+(running ? today.slice(4) : '-12-31'); if(upto.slice(5)==='02-29') upto = (y-1)+'-02-28';
+    var now = (sums(from,to)['2']||[0,0])[0], before = (sums((y-1)+'-01-01',upto)['2']||[0,0])[0], diff = r2(now-before);
+    var months = running ? +today.slice(5,7) : 12;
+    return card(null, [
+      h('div',{class:'band'}, h('span',{onclick:function(){ move(-1); }},'◀  '), h('span',{onclick:function(){ homeYear=0; render(); }}, 'Anno '+y), h('span',{onclick:function(){ move(1); }},'  ▶')),
+      Object.keys(tot).sort().map(function(c){
+        var t = tot[c];
+        return h('div',{class:'home'}, h('div',{class:'pie',style:'background:'+pieBg([[t[0],'#c4606a'],[t[1],'#3f9e38']])}),
+          h('div',{}, h('div',{class:'red'},'■ '+money(t[0],c)), h('div',{class:'green'},'■ '+money(t[1],c)), h('div',{},h('b',{},'Σ '+money(t[1]-t[0],c)))));
+      }),
+      now ? h('div',{class:'note'}, 'In media spendi ', h('b',{},money(r2(now/months),'2')), ' al mese.') : null,
+      (now && before) ? h('div',{class:'note'}, !diff ? 'Hai speso quanto nel '+(y-1)+'.' :
+        ['Hai speso ', h('b',{class:diff<0?'green':'red'}, money(Math.abs(diff),'2')+(diff<0?' in meno':' in più')), ' rispetto al '+(y-1)+(running?', alla stessa data.':'.')]) : null]);
   },
   due: function(){
     var today = iso(new Date()), end = addDays(today,30), O = byId(db.operations), A = byId(db.accounts), C = byId(db.categories), list = [];
