@@ -889,6 +889,85 @@ function recurringScreen(){
     [h('button',{onclick:function(){ editOp(null,false,true,{page:1}); }},'＋ Aggiungi')], true);
 }
 
+/* ---------- soldi da ricevere ----------
+   Ogni credito e' un'operazione "modello" (isscheduled=true, senza programmazione) con credit=chi:
+   non entra in saldi, rapporti ed elenchi finche' non si tocca "Ricevuto". */
+function credits(){
+  return db.operations.filter(function(o){ return o.credit && scheduled(o); }).sort(function(a,b){ return a.date<b.date?-1:1; });
+}
+function dmy(d){ return d.split('-').reverse().join('/'); }
+function creditScreen(){
+  var A = byId(db.accounts), list = credits(), today = iso(new Date()), tot = {};
+  list.forEach(function(o){ var c = (A[o.destination_id]||{}).currensy_id||'2'; tot[c] = (tot[c]||0)+amount(o); });
+  return screen('Soldi da ricevere', [h('div',{class:'note'},'Non entrano nel saldo finché non tocchi “Ricevuto”.'),
+    Object.keys(tot).map(function(c){ return h('div',{class:'band'},'Da ricevere:', h('span',{},money(r2(tot[c]),c))); }),
+    !list.length ? h('div',{class:'empty'},'Nessuno ti deve soldi.') : list.map(function(o){
+      var a = A[o.destination_id]||{name:'?',currensy_id:'2'};
+      return h('div',{class:'card credit'},
+        h('div',{class:'row'}, h('div',{class:'g'}, o.credit, h('small',{}, (o.date<today?'⚠ Scaduto il ':o.date===today?'Oggi, ':'Entro il ')+dmy(o.date)+' · '+a.name),
+          o.comment && h('small',{},o.comment)), h('span',{},money(amount(o),a.currensy_id))),
+        h('div',{class:'two acts'}, h('button',{class:'pick center',onclick:function(){ receiveCredit(o); }},'✓ Ricevuto'),
+          h('button',{class:'pick center',onclick:function(){ editCredit(o); }},'Modifica')));
+    })], [h('button',{onclick:function(){ editCredit(null); }},'＋ Aggiungi')], true);
+}
+/* registra l'entrata; se arriva solo una parte, il resto resta da ricevere */
+function receiveCredit(o){
+  var i = h('input',{type:'text',inputmode:'decimal',value:String(amount(o)).replace('.',',')});
+  modal('Quanto hai ricevuto da '+o.credit+'?', h('div',{class:'form'},i), [['Annulla'],['OK',function(){
+    var v = num(i.value), all = amount(o);
+    if(!(v>0) || v>all){ toast('Scrivi un importo fino a '+fmt(all)); return false; }
+    var before = Object.assign({}, o), made = null;
+    var real = {type_id:'1', date:iso(new Date()), source_id:o.source_id, destination_id:o.destination_id, quantity:'1', sumperunit:String(r2(v)), currensy_sum:'-1.0',
+      comment:o.credit+(o.comment?'\n'+o.comment:''), isscheduled:'false'};
+    real.id = nextId(db.operations); db.operations.push(real); made = real;
+    if(v<all){ o.quantity = '1'; o.sumperunit = String(r2(all-v)); }
+    else db.operations.splice(db.operations.indexOf(o),1);
+    save(); setTimeout(function(){
+      render();
+      undoToast(v<all ? 'Registrato: restano '+fmt(r2(all-v)) : 'Entrata registrata', function(){
+        db.operations.splice(db.operations.indexOf(made),1);
+        if(v<all) Object.assign(o,before); else db.operations.push(o);
+      });
+    },0);
+  }]]);
+}
+function editCredit(o){
+  var def = accounts().filter(function(a){ return a.isdefault==='true'; })[0] || accounts()[0];
+  if(!def){ toast('Crea prima un conto'); return; }
+  var cats = db.categories.filter(function(c){ return c.category_type_id==='1'; });
+  var back_ = cats.filter(function(c){ return /rimbors|prestit/i.test(c.name); })[0];
+  var s = {who:o?o.credit:'', v:o?String(amount(o)).replace('.',','):'', date:o?o.date:addDays(iso(new Date()),7), acc:o?o.destination_id:def.id,
+    cat:o?o.source_id:(back_||cats[0]||{}).id, note:o?o.comment||'':'', remind:!(o && o.remind==='off')};
+  function ok(){
+    var v = num(s.v);
+    if(!s.who.trim()) return toast('Scrivi chi ti deve i soldi');
+    if(!(v>0)) return toast('Inserisci l’importo');
+    if(!s.cat) return toast('Scegli una categoria');
+    var x = o || {id:nextId(db.operations)};
+    Object.assign(x, {type_id:'1', date:s.date, source_id:s.cat, destination_id:s.acc, quantity:'1', sumperunit:String(r2(v)), currensy_sum:'-1.0', comment:s.note.trim(), isscheduled:'true', credit:s.who.trim().slice(0,60)});
+    if(s.remind) delete x.remind; else x.remind = 'off';
+    if(!o) db.operations.push(x);
+    save(); pop(); toast('Salvato');
+  }
+  push(function(){
+    function text(key, mode){ return h('input',{type:'text',inputmode:mode||'text',value:s[key],oninput:function(){ s[key]=this.value; }}); }
+    return screen(o?'Modifica':'Nuovo credito', h('div',{class:'form'},
+      h('label',{},'Chi ti deve i soldi'), text('who'),
+      h('label',{},'Quanto'), text('v','decimal'),
+      h('label',{},'Entro quando'), h('input',{type:'date',value:s.date,onchange:function(){ if(this.value) s.date=this.value; }}),
+      h('label',{},'Su quale conto arriveranno'), picker(accounts().map(function(a){ return {id:a.id,name:a.name}; }), s.acc, function(v){ s.acc=v; render(); }),
+      h('label',{},'Categoria'), h('div',{class:'two'}, h('div',{},picker(categoryOptions('1'), s.cat, function(v){ s.cat=v; render(); })),
+        h('button',{class:'sm',onclick:function(){ editCategory(null,'1',function(id){ s.cat=id; }); }},'＋')),
+      h('label',{},'Nota'), text('note'),
+      !!N.setReminders && !N.web && h('label',{class:'item'}, h('input',{type:'checkbox',checked:!!prefs.notify && s.remind,onchange:function(){
+        s.remind = this.checked;
+        if(this.checked && !prefs.notify){ prefs.notify = true; savePrefs(); if(N.setNotify) N.setNotify(true); syncReminders(); toast('Promemoria attivati per le scadenze future'); }
+      }}), 'Avvisami il giorno prima'),
+      o && h('button',{class:'pick center',onclick:function(){ pop(); removeFrom(db.operations, o, 'Credito eliminato'); }},'Elimina')),
+      [h('button',{onclick:ok},'✓ Salva'), h('button',{onclick:pop},'✕ Annulla')]);
+  });
+}
+
 /* ---------- etichette ---------- */
 var opTag = '';
 function tagsOf(o){ return o.tags ? o.tags.split(',').filter(Boolean) : []; }
@@ -941,6 +1020,10 @@ function reminderList(today){
   }
   db.tasks.forEach(function(t){ var o = O[t.objectid]; if(o) pending(t,o,end).forEach(function(d){ if(d>today && o.remind!=='off') put(d,o); }); });
   db.operations.forEach(function(o){ if(!scheduled(o) && o.date>today && o.date<=end && o.remind!=='off') put(o.date,o); });
+  credits().forEach(function(o){
+    if(o.date<=today || o.date>end || o.remind==='off') return;
+    (days[o.date] || (days[o.date]=[])).push(o.credit+' deve pagarti');
+  });
   return Object.keys(days).sort().map(function(d){ return {d:d, t:days[d].join(', ')}; });
 }
 function syncReminders(){
@@ -962,6 +1045,7 @@ var GUIDE = [
  {s:'Operazioni', t:'Foto ed etichette', p:['Puoi allegare foto (scontrino, menu) con Scatta foto o Dalla galleria; si riconoscono dall’icona 📷.','Le foto restano sul telefono: per portarle su un altro usa ≡ → Salva backup (crea un file .zip).','Le Etichette, separate da virgola, raccolgono spese di categorie diverse (es. Vacanza Londra). L’elenco con i totali è in ≡ → Etichette.']},
  {s:'Lettura da foto', t:'Leggere scontrini e schermate', main:'Leggi da foto', p:['In una nuova operazione tocca “Leggi da foto”: scatta o scegli un’immagine.','L’app propone importo, data, conto, categoria e commento: controlla sempre prima di salvare.','Riconosce scontrini, schermate di banca e PayPal, avvisi di pagamento, bollette, addebiti, stipendio, ordini online e consegne a domicilio.','Con “Dettagli completi” il commento elenca cosa hai comprato; senza, solo il negozio.','Si può anche condividere un’immagine verso “Le mie spese” dalle altre app.']},
  {s:'Lettura da foto', t:'Se legge male', p:['Usa la foto o lo screenshot originale, dritto, ben illuminato e con il totale visibile.','Nelle bollette controlla sempre l’importo.','Correggi e salva: l’app ricorda il conto per quel negozio e la categoria corretta per la volta dopo.','Se in un avviso della banca non c’è cosa hai comprato, l’app scrive solo il negozio.']},
+ {s:'Operazioni', t:'Soldi da ricevere', main:'Crediti', p:['≡ → Soldi da ricevere → ＋ Aggiungi: chi ti deve i soldi, quanto, entro quando e su quale conto.','Non entrano nel saldo né nei rapporti finché non tocchi “Ricevuto”. Se arriva solo una parte, il resto resta in elenco.','Con “Avvisami il giorno prima” la notifica riporta il nome, senza l’importo.']},
  {s:'Ripetizioni e avvisi', t:'Operazioni programmate', main:'Ripetizioni', p:['In un’operazione apri la scheda ⟳ Ripeti, attiva la ripetizione e scegli ogni quanto e fino a quando.','Vengono registrate quando apri l’app.','≡ → Operazioni programmate: modifica, metti in pausa o elimina (tieni premuto).']},
  {s:'Ripetizioni e avvisi', t:'Spese ricorrenti', p:['≡ → Spese ricorrenti mostra i pagamenti che si ripetono ogni mese e non sono programmati.','Programma li rende automatici, Ignora li nasconde. In “Ignorate” puoi ripristinarli.','＋ Aggiungi crea una nuova spesa da ripetere.']},
  {s:'Ripetizioni e avvisi', t:'Promemoria con notifica', main:'Promemoria', p:['≡ → Promemoria scadenze li attiva; la prima volta consenti le notifiche.','Il giorno prima, verso le 9, ricevi le categorie in scadenza, senza importi.','Valgono per operazioni programmate e con data futura. Togliendo la spunta “Avvisami il giorno prima” escludi una singola operazione.','Se non arrivano, controlla nelle impostazioni del telefono che l’app possa inviare notifiche e lavorare in background.']},
@@ -1263,6 +1347,7 @@ function drawer(){
     it('Riepilogo dell’anno','',function(){ openSummary(); }),
     it('Spese ricorrenti','Trova i pagamenti che si ripetono',function(){ push(recurringScreen); }),
     it('Etichette','',function(){ push(tagsScreen); }),
+    it('Soldi da ricevere','Chi ti deve quanto',function(){ push(creditScreen); }),
     !N.desktop && !N.web && it('Promemoria scadenze: '+(prefs.notify?'attivi':'spenti'),'Notifica il giorno prima, senza importi', function(){
       prefs.notify = !prefs.notify; savePrefs(); if(N.setNotify) N.setNotify(prefs.notify); syncReminders();
       toast(prefs.notify ? 'Ti avviso il giorno prima, verso le 9' : 'Promemoria spenti'); }),
@@ -1279,7 +1364,7 @@ function drawer(){
       var on = !N.lockEnabled();
       toast(!N.setLock(on) ? 'Prima imposta un blocco schermo nel telefono' : on ? 'Blocco attivo: si chiede all’apertura' : 'Blocco spento'); }),
     !N.web && it('Auto backup: '+(prefs.autoBackup?'attivo':'spento'),'In Download/LeMieSpese: ultimi 7 giorni e ultime 8 settimane', function(){ prefs.autoBackup=!prefs.autoBackup; savePrefs(); toast('Auto backup '+(prefs.autoBackup?'attivo':'spento')); }),
-    it('Info','Versione 4.9 · '+(N.web?'collegata a Google Drive':'funziona senza internet'), function(){}));
+    it('Info','Versione 5.0 · '+(N.web?'collegata a Google Drive':'funziona senza internet'), function(){}));
   $('#layer').appendChild(h('div',{class:'back',onclick:closeLayer}));
   $('#layer').appendChild(d);
 }
